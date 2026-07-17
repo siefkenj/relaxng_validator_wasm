@@ -5,7 +5,7 @@ use crate::vfs::VirtualFileSystem;
 use crate::xmlparser_serde;
 use crate::xmlparser_serde::SerToken;
 use relaxng_model::{model, Compiler, Syntax};
-use relaxng_validator_lib::{Validator, ValidatorError};
+use relaxng_validator_lib::{SchemaError, Validator, ValidatorError};
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -93,7 +93,7 @@ fn to_validation_error(
             }
         }
         ValidatorError::TextBufferOverflow => ValidationError::TextBufferOverflow,
-        ValidatorError::TooManyPatterns => ValidationError::TooManyPatterns,
+        ValidatorError::Schema(SchemaError::TooManyPatterns) => ValidationError::TooManyPatterns,
     }
 }
 

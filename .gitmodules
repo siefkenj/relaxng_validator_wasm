@@ -1,3 +1,4 @@
 [submodule "relaxng-rust"]
 	path = relaxng-rust
-	url = https://github.com/dholroyd/relaxng-rust
+	url = git@github.com:siefkenj/relaxng-rust.git
+	branch = fix/diagnostic-recovery

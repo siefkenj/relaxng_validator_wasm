@@ -29,9 +29,137 @@ fn token_start(err: &ValidationError) -> Option<u64> {
     None
 }
 
+const RECIPE: &str = r#"start = element recipe {
+    attribute servings { text },
+    element title { text },
+    element ingredient { text }+,
+    element step { text }*
+}"#;
+
+fn expected_elements_of(err: &ValidationError) -> &[String] {
+    let ValidationError::NotAllowed {
+        expected_elements, ..
+    } = err
+    else {
+        panic!("expected NotAllowed");
+    };
+    expected_elements
+}
+
+fn errors_on(errs: &[ValidationError], token_type: &str) -> Vec<ValidationError> {
+    errs.iter()
+        .filter(|e| matches!(e, ValidationError::NotAllowed { token, .. } if token["type"] == token_type))
+        .cloned()
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Expected elements
 // ---------------------------------------------------------------------------
+
+#[test]
+fn misspelled_attribute_does_not_cascade_into_children() {
+    // Apart from the misspelled attribute this document is valid, so the misspelling
+    // should be the only thing reported.
+    let errs = not_allowed_errors(
+        RECIPE,
+        r#"<recipe serving="2"><title>t</title><ingredient>i</ingredient></recipe>"#,
+    );
+
+    assert_eq!(
+        errs.len(),
+        1,
+        "expected only the attribute error, got {errs:?}"
+    );
+    let ValidationError::NotAllowed {
+        token,
+        expected_attributes,
+        ..
+    } = &errs[0]
+    else {
+        panic!("expected NotAllowed");
+    };
+    assert_eq!(token["type"], "Attribute", "got {errs:?}");
+    assert!(
+        expected_attributes.contains(&"servings".to_string()),
+        "expected 'servings' to be suggested, got {expected_attributes:?}"
+    );
+}
+
+#[test]
+fn misspelled_attribute_reports_accurate_child_expectations() {
+    // This document is also missing <title>, so an error on <ingredient> is legitimate —
+    // but it must expect `title`, not re-expect `recipe` as it did before recovery existed.
+    let errs = not_allowed_errors(
+        RECIPE,
+        r#"<recipe serving="2"><ingredient>i</ingredient></recipe>"#,
+    );
+
+    let attr_errs = errors_on(&errs, "Attribute");
+    assert_eq!(
+        attr_errs.len(),
+        1,
+        "expected one attribute error, got {errs:?}"
+    );
+
+    let el_errs = errors_on(&errs, "ElementStart");
+    assert_eq!(
+        el_errs.len(),
+        1,
+        "expected one child element error, got {errs:?}"
+    );
+    assert_eq!(
+        expected_elements_of(&el_errs[0]),
+        ["title".to_string()],
+        "got {errs:?}"
+    );
+
+    assert!(
+        !errs
+            .iter()
+            .any(|e| expected_elements_of(e).contains(&"recipe".to_string())),
+        "no error should still be expecting <recipe>, got {errs:?}"
+    );
+}
+
+#[test]
+fn wholly_missing_attribute_does_not_cascade_into_children() {
+    // Unlike a misspelled attribute, there is no bad Attribute token to blame here —
+    // `servings` is simply never given. The single reported error must not still be
+    // expecting <recipe>, and <title>/<ingredient> must validate cleanly.
+    let errs = not_allowed_errors(
+        RECIPE,
+        r#"<recipe><title>t</title><ingredient>i</ingredient></recipe>"#,
+    );
+
+    assert_eq!(
+        errs.len(),
+        1,
+        "expected only the missing-attribute error, got {errs:?}"
+    );
+    assert!(
+        !expected_elements_of(&errs[0]).contains(&"recipe".to_string()),
+        "the single error should not still be expecting <recipe>, got {errs:?}"
+    );
+}
+
+#[test]
+fn expected_elements_narrow_to_sequence_position() {
+    // `title` must come first; `ingredient` and `step` are only valid later in the
+    // sequence and must not be offered here.
+    let errs = not_allowed_errors(
+        RECIPE,
+        r#"<recipe servings="2"><ingredient>i</ingredient></recipe>"#,
+    );
+
+    let el_errs = errors_on(&errs, "ElementStart");
+    assert_eq!(el_errs.len(), 1, "expected one element error, got {errs:?}");
+    assert_eq!(
+        expected_elements_of(&el_errs[0]),
+        ["title".to_string()],
+        "got {errs:?}"
+    );
+}
 
 #[test]
 fn expected_elements_listed_on_wrong_element() {

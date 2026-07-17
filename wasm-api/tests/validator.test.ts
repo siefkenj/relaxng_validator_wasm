@@ -121,9 +121,30 @@ describe("validate()", () => {
 
         expect(errs[0].token).toEqual({
             type: "ElementStart",
-            prefix: { text: "", start: 0, end: 0 },
+            // For unprefixed names the prefix is empty; only its text is contractual,
+            // the empty span's position is an xmlparser implementation detail.
+            prefix: expect.objectContaining({ text: "" }),
             local: { text: "baz", start: 28, end: 31 },
             span: { text: "baz", start: 28, end: 31 },
+        });
+    });
+
+    it("token on a namespaced error carries the raw document prefix, not the namespace URI", () => {
+        const schema = JSON.stringify({
+            "main.rnc":
+                'namespace x = "urn:example"\nstart = element root { element x:good { text } }',
+        });
+        const result = relaxngValidator.validate(
+            schema,
+            '<root xmlns:x="urn:example"><x:bad/></root>',
+        );
+        const errs = notAllowedErrors(result);
+        expect(errs.length).toBeGreaterThan(0);
+
+        expect(errs[0].token).toMatchObject({
+            type: "ElementStart",
+            prefix: expect.objectContaining({ text: "x" }),
+            local: expect.objectContaining({ text: "bad" }),
         });
     });
 
@@ -208,7 +229,7 @@ describe("validate()", () => {
                 type: "NotAllowed",
                 token: {
                     type: "ElementStart",
-                    prefix: { text: "", start: 0, end: 0 },
+                    prefix: expect.objectContaining({ text: "" }),
                     local: { text: "bad", start: 28, end: 31 },
                     span: { text: "bad", start: 28, end: 31 },
                 },
